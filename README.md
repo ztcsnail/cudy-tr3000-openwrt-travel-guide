@@ -79,6 +79,11 @@
 - 详见：[scripts/tr3000-auto-proxy.example.sh](./scripts/tr3000-auto-proxy.example.sh) 与 [scripts/com.user.tr3000-auto-proxy.example.plist](./scripts/com.user.tr3000-auto-proxy.example.plist)。
 - iPad / iPhone 可直接用苹果自带「快捷指令 → 自动化」设置「加入便携路由 Wi-Fi 时断开 VPN，离开时连接 VPN」。
 
+### 5. 随身 2.4G 智能硬件（如小智 AI / ESP32 设备）免重复配网
+- ESP32 类硬件通常**仅支持 2.4GHz Wi-Fi 且偏爱 WPA2-PSK**，建议将便携路由的 2.4GHz（如 `MyTravel_2.4G`）与 5GHz（如 `MyTravel`）分开命名，2.4GHz 加密保持 `psk2`（WPA2-PSK）。
+- 在家提前让小智进入配网模式（开机亮屏连接 Wi-Fi 的 3~5 秒内短按 BOOT 键），连接其配网热点（`Xiaozhi-XXXX`，`http://192.168.4.1`）写入便携路由的 2.4GHz SSID 与密码并重启。
+- 配好后出差到任何酒店，只要便携路由通电联网，小智开机即可**全自动重连，无需每次重新配网**；国内官方语音服务自动直连，若对接海外大模型也可直接通过路由器透明代理访问。
+
 ---
 
 ## 四、真实踩坑避坑清单（核心经验）
