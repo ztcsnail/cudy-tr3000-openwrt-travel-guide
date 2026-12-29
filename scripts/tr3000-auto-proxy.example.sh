@@ -31,9 +31,15 @@ norm_mac() {
 IS_TRAVEL_ROUTER=0
 if [ "$WIFI_GW" = "$ROUTER_GW" ]; then
   RAW_MAC=$(arp -n "$ROUTER_GW" 2>/dev/null | awk '{print $4}' | head -n1)
+  if [ -z "$RAW_MAC" ] || [ "$RAW_MAC" = "(incomplete)" ]; then
+    ping -c 1 -W 300 "$ROUTER_GW" >/dev/null 2>&1 || true
+    RAW_MAC=$(arp -n "$ROUTER_GW" 2>/dev/null | awk '{print $4}' | head -n1)
+  fi
   GW_MAC=$(norm_mac "$RAW_MAC")
   if [ "$GW_MAC" = "$ROUTER_MAC" ]; then
     IS_TRAVEL_ROUTER=1
+  else
+    [ -z "$GW_MAC" ] && exit 0
   fi
 fi
 
@@ -109,6 +115,7 @@ STATE
     fi
   else
     [ ! -f "$STATE_FILE" ] && echo "MODE=bypassed_from_off" > "$STATE_FILE"
+    exit 0
   fi
 else
   if [ -f "$STATE_FILE" ] && grep -q "^MODE=bypassed_from_on$" "$STATE_FILE" 2>/dev/null; then
@@ -141,8 +148,8 @@ else
     restore_one secureweb "$SECUREWEB"
     restore_one socksfirewall "$SOCKS"
 
-    if [ -n "$SAVED_CLASH_MODE" ] && [ "$SAVED_CLASH_MODE" != "direct" ] && [ -S "$CLASH_SOCK" ]; then
-      if set_clash_mode "$SAVED_CLASH_MODE"; then
+    if [ -n "$SAVED_CLASH_MODE" ] && [ "$SAVED_CLASH_MODE" != "direct" ]; then
+      if [ -S "$CLASH_SOCK" ] && set_clash_mode "$SAVED_CLASH_MODE"; then
         log "Left travel router -> restored Clash Verge mode to '$SAVED_CLASH_MODE'."
       else
         ALL_OK=0
