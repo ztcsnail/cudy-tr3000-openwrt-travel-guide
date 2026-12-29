@@ -46,6 +46,7 @@ proxy-groups:
 
   - name: "♻️ 自动容灾"
     type: fallback
+    empty-fallback: REJECT
     url: https://www.gstatic.com/generate_204
     interval: 300
     proxies:
@@ -63,6 +64,7 @@ proxy-groups:
 
   - name: "🇭🇰 券商香港稳定"
     type: fallback
+    empty-fallback: REJECT
     use:
       - PrimaryAirport
       - BackupAirport
@@ -72,6 +74,7 @@ proxy-groups:
 
   - name: "⚡ 主机场自动"
     type: url-test
+    empty-fallback: REJECT
     use:
       - PrimaryAirport
     exclude-filter: "(?i)剩余|到期|流量|官网|套餐|重置|过期|网址|过滤|测试|距离"
@@ -81,6 +84,7 @@ proxy-groups:
 
   - name: "🌸 备机场自动"
     type: url-test
+    empty-fallback: REJECT
     use:
       - BackupAirport
     exclude-filter: "(?i)剩余|到期|流量|官网|套餐|重置|过期|网址|过滤|测试|距离"
@@ -136,6 +140,7 @@ rules:
   - GEOIP,private,DIRECT,no-resolve
   # 港美股券商（长桥 / 富途 / 盈立 / 盈透含中国网关）强制海外节点
   - DOMAIN-SUFFIX,longbridge.com,📈 港美股券商
+  - DOMAIN-SUFFIX,longbridge.cn,📈 港美股券商
   - DOMAIN-SUFFIX,longbridge.hk,📈 港美股券商
   - DOMAIN-SUFFIX,longbridge.sg,📈 港美股券商
   - DOMAIN-SUFFIX,longbridge.cloud,📈 港美股券商

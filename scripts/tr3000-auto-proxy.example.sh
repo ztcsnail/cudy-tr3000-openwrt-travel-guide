@@ -79,6 +79,7 @@ else
     SECUREWEB=$(awk -F'=' '/^SECUREWEB=/{print $2}' "$STATE_FILE")
     SOCKS=$(awk -F'=' '/^SOCKS=/{print $2}' "$STATE_FILE")
 
+    ALL_OK=1
     restore_one() {
       local kind="$1" tuple="$2"
       local en srv port rest
@@ -86,17 +87,27 @@ else
       rest="${tuple#*|}"
       srv="${rest%%|*}"
       port="${rest#*|}"
-      if [ "$en" = "Yes" ] && port_is_open "$srv" "$port"; then
-        networksetup -set${kind}proxy "$SERVICE" "$srv" "$port" && \
-        networksetup -set${kind}proxystate "$SERVICE" on
+      if [ "$en" = "Yes" ]; then
+        if port_is_open "$srv" "$port"; then
+          if ! (networksetup -set${kind}proxy "$SERVICE" "$srv" "$port" && \
+                networksetup -set${kind}proxystate "$SERVICE" on); then
+            ALL_OK=0
+          fi
+        else
+          ALL_OK=0
+        fi
       fi
     }
 
     restore_one web "$WEB"
     restore_one secureweb "$SECUREWEB"
     restore_one socksfirewall "$SOCKS"
-    echo "MODE=normal" > "$STATE_FILE"
-    log "Left travel router (now $WIFI_IP / gw=$WIFI_GW) -> restored saved Wi-Fi system proxy states."
+    if [ "$ALL_OK" -eq 1 ]; then
+      echo "MODE=normal" > "$STATE_FILE"
+      log "Left travel router (now $WIFI_IP / gw=$WIFI_GW) -> restored saved Wi-Fi system proxy states."
+    else
+      log "Left travel router (now $WIFI_IP / gw=$WIFI_GW) -> deferred proxy restore; keeping saved state."
+    fi
   else
     echo "MODE=normal" > "$STATE_FILE"
   fi
