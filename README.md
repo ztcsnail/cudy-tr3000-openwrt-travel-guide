@@ -91,6 +91,7 @@
 | 踩坑现象 | 真正原因 | 最终解法 |
 |---|---|---|
 | 莱伯泰科等国内小众企业官网打不开（TLS RST） | 模板写了 `GEOIP,CN,DIRECT,no-resolve`，跳过 IP 归属地判断导致未收录在 `geosite:cn` 的国内 `.com` 站掉进海外节点被国内防火墙拦截 | **去掉 `no-resolve`**，改为 `GEOIP,CN,DIRECT` |
+| 海外网站首次打开固定卡顿 5~6 秒 | 去掉 `no-resolve` 后，海外域名触发本地反查并命中直连 `1.1.1.1 / 8.8.8.8` DoH，国内直连超时 5 秒 | 关闭直连海外 DoH 策略，并在 `GEOIP,CN` 之前加 `GEOSITE,geolocation-!cn` 让海外域名直接走节点远程解析 |
 | 群晖公网 DDNS（`.myds.me:5001`）打不开 | 国内 DoH 解析 `.myds.me` 返回 `SERVFAIL`，且内网二级路由易触发 NAT 回环 | 在 Nikki `hosts` 中将 DDNS 域名直接映射到群晖的 Tailscale 固定 IP，并加入 `fake-ip-filter` |
 | 路由器本机 `curl` 域名超时（客户端正常） | `tailscale up` 默认接管了路由器本机 `/etc/resolv.conf` | 执行 `tailscale set --accept-dns=false` |
 | Mac 切到便携路由 Wi-Fi 后假断网 | 本机 Clash Verge 与路由器 Nikki 双层 Fake-IP 套娃冲突 | 部署按网关 IP+MAC 识别的自动开关系统代理脚本 |
