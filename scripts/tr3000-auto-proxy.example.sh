@@ -1,11 +1,12 @@
 #!/bin/zsh
-# Auto-toggle macOS Wi-Fi system proxy when connecting to / leaving a travel router (e.g. Cudy TR3000)
-# Features: dynamic Wi-Fi interface detection, gateway IP + MAC dual match, per-protocol state restore, port liveness check.
+# Auto-toggle macOS Wi-Fi system proxy AND Clash Verge mode (rule <-> direct) when connecting to / leaving a travel router.
+# Eliminates double-proxy tunneling for both browsers (system proxy) and CLI tools using HTTP_PROXY=127.0.0.1:7897.
 set -u
 
 SERVICE="Wi-Fi"
 ROUTER_GW="192.168.88.1"
 ROUTER_MAC="aa:bb:cc:dd:ee:ff" # Replace with your travel router's LAN MAC address (lowercase)
+CLASH_SOCK="/var/run/clash-verge-service/users/$(id -u)/verge-mihomo.sock"
 STATE_FILE="$HOME/.local/state/tr3000-auto-proxy.state"
 LOG_FILE="$HOME/.local/log/tr3000-auto-proxy.log"
 
@@ -49,26 +50,62 @@ port_is_open() {
   [ -n "$1" ] && [ -n "$2" ] && [ "$2" -gt 0 ] 2>/dev/null && nc -z -w 1 "$1" "$2" >/dev/null 2>&1
 }
 
+get_clash_mode() {
+  [ -S "$CLASH_SOCK" ] || return 0
+  curl -s --unix-socket "$CLASH_SOCK" http://localhost/configs 2>/dev/null | \
+    python3 -c "import sys,json; print(json.load(sys.stdin).get('mode',''))" 2>/dev/null || true
+}
+
+set_clash_mode() {
+  [ -S "$CLASH_SOCK" ] || return 0
+  curl -s -o /dev/null -w "%{http_code}" --unix-socket "$CLASH_SOCK" \
+    -X PATCH -H "Content-Type: application/json" \
+    -d "{\"mode\":\"$1\"}" http://localhost/configs 2>/dev/null | grep -q "^204$"
+}
+
 if [ "$IS_TRAVEL_ROUTER" -eq 1 ]; then
   W_T=$(get_proxy_tuple web)
   S_T=$(get_proxy_tuple secureweb)
   K_T=$(get_proxy_tuple socksfirewall)
+  C_MODE=$(get_clash_mode)
 
+  NEED_SYS_OFF=0
   if [[ "$W_T" == Yes* ]] || [[ "$S_T" == Yes* ]] || [[ "$K_T" == Yes* ]]; then
+    NEED_SYS_OFF=1
+  fi
+  NEED_CLASH_DIRECT=0
+  if [ -n "$C_MODE" ] && [ "$C_MODE" != "direct" ]; then
+    NEED_CLASH_DIRECT=1
+  fi
+
+  if [ "$NEED_SYS_OFF" -eq 1 ] || [ "$NEED_CLASH_DIRECT" -eq 1 ]; then
     if [ ! -f "$STATE_FILE" ] || ! grep -q "^MODE=bypassed_from_on$" "$STATE_FILE" 2>/dev/null; then
       cat > "$STATE_FILE" <<STATE
 MODE=bypassed_from_on
 WEB=$W_T
 SECUREWEB=$S_T
 SOCKS=$K_T
+CLASH_MODE=${C_MODE:-rule}
 STATE
-    fi
-    if networksetup -setwebproxystate "$SERVICE" off && \
-       networksetup -setsecurewebproxystate "$SERVICE" off && \
-       networksetup -setsocksfirewallproxystate "$SERVICE" off; then
-      log "Connected to travel router ($WIFI_IP / gw=$WIFI_GW) -> disabled local Wi-Fi system proxy."
     else
-      log "ERROR: failed to disable Wi-Fi system proxy."
+      if ! grep -q "^CLASH_MODE=" "$STATE_FILE" 2>/dev/null && [ -n "$C_MODE" ] && [ "$C_MODE" != "direct" ]; then
+        echo "CLASH_MODE=$C_MODE" >> "$STATE_FILE"
+      fi
+    fi
+
+    if [ "$NEED_SYS_OFF" -eq 1 ]; then
+      networksetup -setwebproxystate "$SERVICE" off && \
+      networksetup -setsecurewebproxystate "$SERVICE" off && \
+      networksetup -setsocksfirewallproxystate "$SERVICE" off && \
+      log "Connected to travel router ($WIFI_IP) -> disabled local Wi-Fi system proxy."
+    fi
+
+    if [ "$NEED_CLASH_DIRECT" -eq 1 ]; then
+      if set_clash_mode "direct"; then
+        log "Connected to travel router ($WIFI_IP) -> switched Clash Verge mode '$C_MODE' -> 'direct'."
+      else
+        log "ERROR: failed to switch Clash Verge mode to direct."
+      fi
     fi
   else
     [ ! -f "$STATE_FILE" ] && echo "MODE=bypassed_from_off" > "$STATE_FILE"
@@ -78,6 +115,7 @@ else
     WEB=$(awk -F'=' '/^WEB=/{print $2}' "$STATE_FILE")
     SECUREWEB=$(awk -F'=' '/^SECUREWEB=/{print $2}' "$STATE_FILE")
     SOCKS=$(awk -F'=' '/^SOCKS=/{print $2}' "$STATE_FILE")
+    SAVED_CLASH_MODE=$(awk -F'=' '/^CLASH_MODE=/{print $2}' "$STATE_FILE")
 
     ALL_OK=1
     restore_one() {
@@ -102,11 +140,20 @@ else
     restore_one web "$WEB"
     restore_one secureweb "$SECUREWEB"
     restore_one socksfirewall "$SOCKS"
+
+    if [ -n "$SAVED_CLASH_MODE" ] && [ "$SAVED_CLASH_MODE" != "direct" ] && [ -S "$CLASH_SOCK" ]; then
+      if set_clash_mode "$SAVED_CLASH_MODE"; then
+        log "Left travel router -> restored Clash Verge mode to '$SAVED_CLASH_MODE'."
+      else
+        ALL_OK=0
+      fi
+    fi
+
     if [ "$ALL_OK" -eq 1 ]; then
       echo "MODE=normal" > "$STATE_FILE"
       log "Left travel router (now $WIFI_IP / gw=$WIFI_GW) -> restored saved Wi-Fi system proxy states."
     else
-      log "Left travel router (now $WIFI_IP / gw=$WIFI_GW) -> deferred proxy restore; keeping saved state."
+      log "Left travel router (now $WIFI_IP / gw=$WIFI_GW) -> deferred restore; keeping saved state."
     fi
   else
     echo "MODE=normal" > "$STATE_FILE"
