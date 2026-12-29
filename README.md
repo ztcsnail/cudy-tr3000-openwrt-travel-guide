@@ -77,6 +77,7 @@
 
 ### 4. Mac 自动防双层代理脚本
 - 详见：[scripts/tr3000-auto-proxy.example.sh](./scripts/tr3000-auto-proxy.example.sh) 与 [scripts/com.user.tr3000-auto-proxy.example.plist](./scripts/com.user.tr3000-auto-proxy.example.plist)。
+- **关键机制**：同时接管 **macOS Wi-Fi 系统代理开关**（管浏览器/桌面 App）和 **Clash Verge 运行模式（`rule ↔ direct`）**（管终端里读 `HTTP_PROXY=127.0.0.1:7897` 的 `agy / codex / claude` 等 CLI 工具），彻底杜绝双层代理套娃。
 - iPad / iPhone 可直接用苹果自带「快捷指令 → 自动化」设置「加入便携路由 Wi-Fi 时断开 VPN，离开时连接 VPN」。
 
 ### 5. 随身 2.4G 智能硬件（如小智 AI / ESP32 设备）免重复配网
@@ -95,6 +96,7 @@
 | 群晖公网 DDNS（`.myds.me:5001`）打不开 | 国内 DoH 解析 `.myds.me` 返回 `SERVFAIL`，且内网二级路由易触发 NAT 回环 | 在 Nikki `hosts` 中将 DDNS 域名直接映射到群晖的 Tailscale 固定 IP，并加入 `fake-ip-filter` |
 | 路由器本机 `curl` 域名超时（客户端正常） | `tailscale up` 默认接管了路由器本机 `/etc/resolv.conf` | 执行 `tailscale set --accept-dns=false` |
 | Mac 切到便携路由 Wi-Fi 后假断网 | 本机 Clash Verge 与路由器 Nikki 双层 Fake-IP 套娃冲突 | 部署按网关 IP+MAC 识别的自动开关系统代理脚本 |
+| 关了 Mac 系统代理后，终端里的 AI CLI（如 AGY/Codex/Claude）跑长任务仍老掉线 | 命令行工具读 `HTTP_PROXY=127.0.0.1:7897` 环境变量，不看系统代理开关，仍在绕回本机 Clash 走双层套娃 | 自动脚本连上便携路由时同步调用 Clash Verge Unix Socket 将本机模式切为 `direct`，离开时自动恢复 `rule` |
 | 港美股券商偶发风控或漏走直连 | 遗漏 `ibllc.com.cn` / `ibkr.com.cn` / `usmart.sg`，且策略组间接含 `DIRECT` 或自动测速频繁跳 IP | 建独立券商组、移除 `DIRECT`、默认固定香港 `fallback` 出口、补齐中国区交易网关 |
 | 系统升级偷跑几十 GB 流量包 | 默认 `apple-cn` 未显式覆盖全部 Apple/Microsoft 更新 CDN 域名 | 显式放行 `cdn-apple.com`、`swdownload/oscdn/osrecovery.apple.com`、`delivery.mp.microsoft.com` 等 |
 | 酒店 Wi-Fi 弹不出登录认证页 | 透明代理 + Fake-IP 劫持了 Captive Portal 探测 | 进后台临时关闭 Nikki → 浏览器打开 `http://neverssl.com` 认证 → 重新开启 Nikki |
