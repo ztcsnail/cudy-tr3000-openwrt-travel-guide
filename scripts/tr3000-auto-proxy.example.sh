@@ -1,0 +1,103 @@
+#!/bin/zsh
+# Auto-toggle macOS Wi-Fi system proxy when connecting to / leaving a travel router (e.g. Cudy TR3000)
+# Features: dynamic Wi-Fi interface detection, gateway IP + MAC dual match, per-protocol state restore, port liveness check.
+set -u
+
+SERVICE="Wi-Fi"
+ROUTER_GW="192.168.88.1"
+ROUTER_MAC="aa:bb:cc:dd:ee:ff" # Replace with your travel router's LAN MAC address (lowercase)
+STATE_FILE="$HOME/.local/state/tr3000-auto-proxy.state"
+LOG_FILE="$HOME/.local/log/tr3000-auto-proxy.log"
+
+mkdir -p "$(dirname "$STATE_FILE")" "$(dirname "$LOG_FILE")"
+
+log() {
+  printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$LOG_FILE"
+}
+
+WIFI_IFACE=$(networksetup -listallhardwareports 2>/dev/null | awk '/Hardware Port: Wi-Fi/{getline; print $2}')
+[ -z "$WIFI_IFACE" ] && WIFI_IFACE="en0"
+
+WIFI_IP=$(ipconfig getifaddr "$WIFI_IFACE" 2>/dev/null || true)
+[ -z "$WIFI_IP" ] && exit 0
+
+WIFI_GW=$(networksetup -getinfo "$SERVICE" 2>/dev/null | awk -F': ' '/^Router:/{print $2}')
+
+norm_mac() {
+  python3 -c "import sys; p=sys.argv[1].lower().split(':'); print(':'.join(x.zfill(2) for x in p) if len(p)==6 else '')" "$1" 2>/dev/null
+}
+
+IS_TRAVEL_ROUTER=0
+if [ "$WIFI_GW" = "$ROUTER_GW" ]; then
+  RAW_MAC=$(arp -n "$ROUTER_GW" 2>/dev/null | awk '{print $4}' | head -n1)
+  GW_MAC=$(norm_mac "$RAW_MAC")
+  if [ "$GW_MAC" = "$ROUTER_MAC" ]; then
+    IS_TRAVEL_ROUTER=1
+  fi
+fi
+
+get_proxy_tuple() {
+  local out en srv port
+  out=$(networksetup -get${1}proxy "$SERVICE" 2>/dev/null)
+  en=$(echo "$out" | awk -F': ' '/^Enabled:/{print $2}')
+  srv=$(echo "$out" | awk -F': ' '/^Server:/{print $2}')
+  port=$(echo "$out" | awk -F': ' '/^Port:/{print $2}')
+  echo "${en:-No}|${srv:-}|${port:-0}"
+}
+
+port_is_open() {
+  [ -n "$1" ] && [ -n "$2" ] && [ "$2" -gt 0 ] 2>/dev/null && nc -z -w 1 "$1" "$2" >/dev/null 2>&1
+}
+
+if [ "$IS_TRAVEL_ROUTER" -eq 1 ]; then
+  W_T=$(get_proxy_tuple web)
+  S_T=$(get_proxy_tuple secureweb)
+  K_T=$(get_proxy_tuple socksfirewall)
+
+  if [[ "$W_T" == Yes* ]] || [[ "$S_T" == Yes* ]] || [[ "$K_T" == Yes* ]]; then
+    if [ ! -f "$STATE_FILE" ] || ! grep -q "^MODE=bypassed_from_on$" "$STATE_FILE" 2>/dev/null; then
+      cat > "$STATE_FILE" <<STATE
+MODE=bypassed_from_on
+WEB=$W_T
+SECUREWEB=$S_T
+SOCKS=$K_T
+STATE
+    fi
+    if networksetup -setwebproxystate "$SERVICE" off && \
+       networksetup -setsecurewebproxystate "$SERVICE" off && \
+       networksetup -setsocksfirewallproxystate "$SERVICE" off; then
+      log "Connected to travel router ($WIFI_IP / gw=$WIFI_GW) -> disabled local Wi-Fi system proxy."
+    else
+      log "ERROR: failed to disable Wi-Fi system proxy."
+    fi
+  else
+    [ ! -f "$STATE_FILE" ] && echo "MODE=bypassed_from_off" > "$STATE_FILE"
+  fi
+else
+  if [ -f "$STATE_FILE" ] && grep -q "^MODE=bypassed_from_on$" "$STATE_FILE" 2>/dev/null; then
+    WEB=$(awk -F'=' '/^WEB=/{print $2}' "$STATE_FILE")
+    SECUREWEB=$(awk -F'=' '/^SECUREWEB=/{print $2}' "$STATE_FILE")
+    SOCKS=$(awk -F'=' '/^SOCKS=/{print $2}' "$STATE_FILE")
+
+    restore_one() {
+      local kind="$1" tuple="$2"
+      local en srv port rest
+      en="${tuple%%|*}"
+      rest="${tuple#*|}"
+      srv="${rest%%|*}"
+      port="${rest#*|}"
+      if [ "$en" = "Yes" ] && port_is_open "$srv" "$port"; then
+        networksetup -set${kind}proxy "$SERVICE" "$srv" "$port" && \
+        networksetup -set${kind}proxystate "$SERVICE" on
+      fi
+    }
+
+    restore_one web "$WEB"
+    restore_one secureweb "$SECUREWEB"
+    restore_one socksfirewall "$SOCKS"
+    echo "MODE=normal" > "$STATE_FILE"
+    log "Left travel router (now $WIFI_IP / gw=$WIFI_GW) -> restored saved Wi-Fi system proxy states."
+  else
+    echo "MODE=normal" > "$STATE_FILE"
+  fi
+fi

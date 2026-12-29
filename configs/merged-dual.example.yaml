@@ -1,0 +1,201 @@
+# Cudy TR3000 (OpenWrt + Nikki / Mihomo) 双机场容灾与精细分流模板
+# 使用前请将 <YOUR_PRIMARY_SUB_URL>、<YOUR_BACKUP_SUB_URL> 与 your-nas.myds.me 替换为自己的实际值
+# 并在 Nikki 配置中：
+#   1. 开启 dns_nameserver / dns_nameserver_policy / proxy-server-nameserver（阿里 DoH）
+#   2. 开启 hosts，将 your-nas.myds.me 映射到群晖 Tailscale 固定 IP（如 100.x.y.z），同时加入 fake_ip_filters
+
+proxy-providers:
+  PrimaryAirport:
+    type: http
+    url: "<YOUR_PRIMARY_SUB_URL>"
+    path: ./providers/proxy/primary.yaml
+    interval: 86400
+    health-check:
+      enable: true
+      url: https://www.gstatic.com/generate_204
+      interval: 600
+    header:
+      User-Agent:
+        - clash.meta
+
+  BackupAirport:
+    type: http
+    url: "<YOUR_BACKUP_SUB_URL>"
+    path: ./providers/proxy/backup.yaml
+    interval: 86400
+    health-check:
+      enable: true
+      url: https://www.gstatic.com/generate_204
+      interval: 900
+    header:
+      User-Agent:
+        - clash.meta
+
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies:
+      - "♻️ 自动容灾"
+      - "⚡ 主机场自动"
+      - "🌸 备机场自动"
+      - "🇭🇰 香港自动"
+      - "🇯🇵 日本自动"
+      - "🇸🇬 新加坡自动"
+      - "🇺🇸 美国自动"
+      - "DIRECT"
+
+  - name: "♻️ 自动容灾"
+    type: fallback
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    proxies:
+      - "⚡ 主机场自动"
+      - "🌸 备机场自动"
+
+  - name: "📈 港美股券商"
+    type: select
+    proxies:
+      - "🇭🇰 券商香港稳定"
+      - "🇸🇬 新加坡自动"
+      - "🇺🇸 美国自动"
+      - "⚡ 主机场自动"
+      - "🌸 备机场自动"
+
+  - name: "🇭🇰 券商香港稳定"
+    type: fallback
+    use:
+      - PrimaryAirport
+      - BackupAirport
+    filter: "(?i)香港|HK|Hong Kong"
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+
+  - name: "⚡ 主机场自动"
+    type: url-test
+    use:
+      - PrimaryAirport
+    exclude-filter: "(?i)剩余|到期|流量|官网|套餐|重置|过期|网址|过滤|测试|距离"
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    tolerance: 50
+
+  - name: "🌸 备机场自动"
+    type: url-test
+    use:
+      - BackupAirport
+    exclude-filter: "(?i)剩余|到期|流量|官网|套餐|重置|过期|网址|过滤|测试|距离"
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    tolerance: 50
+
+  - name: "🇭🇰 香港自动"
+    type: url-test
+    use:
+      - PrimaryAirport
+      - BackupAirport
+    filter: "(?i)香港|HK|Hong Kong"
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    tolerance: 50
+
+  - name: "🇯🇵 日本自动"
+    type: url-test
+    use:
+      - PrimaryAirport
+      - BackupAirport
+    filter: "(?i)日本|JP|Japan|东京|大阪"
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    tolerance: 50
+
+  - name: "🇸🇬 新加坡自动"
+    type: url-test
+    use:
+      - PrimaryAirport
+      - BackupAirport
+    filter: "(?i)新加坡|狮城|SG|Singapore"
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    tolerance: 50
+
+  - name: "🇺🇸 美国自动"
+    type: url-test
+    use:
+      - PrimaryAirport
+      - BackupAirport
+    filter: "(?i)美国|US|United States|洛杉矶|硅谷|圣何塞|西雅图"
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    tolerance: 50
+
+rules:
+  # 家里 NAS DDNS 强制直连（配合 hosts 映射至 Tailscale 固定 IP）
+  - DOMAIN-SUFFIX,your-nas.myds.me,DIRECT
+  # 本地与内网直连
+  - GEOSITE,private,DIRECT
+  - GEOIP,private,DIRECT,no-resolve
+  # 港美股券商（长桥 / 富途 / 盈立 / 盈透含中国网关）强制海外节点
+  - DOMAIN-SUFFIX,longbridge.com,📈 港美股券商
+  - DOMAIN-SUFFIX,longbridge.hk,📈 港美股券商
+  - DOMAIN-SUFFIX,longbridge.sg,📈 港美股券商
+  - DOMAIN-SUFFIX,longbridge.cloud,📈 港美股券商
+  - DOMAIN-SUFFIX,longportapp.com,📈 港美股券商
+  - DOMAIN-SUFFIX,longportapp.cn,📈 港美股券商
+  - DOMAIN-SUFFIX,lbkrs.com,📈 港美股券商
+  - DOMAIN-SUFFIX,futunn.com,📈 港美股券商
+  - DOMAIN-SUFFIX,futuhk.com,📈 港美股券商
+  - DOMAIN-SUFFIX,futu5.com,📈 港美股券商
+  - DOMAIN-SUFFIX,futustatic.com,📈 港美股券商
+  - DOMAIN-SUFFIX,fututrade.com,📈 港美股券商
+  - DOMAIN-SUFFIX,futuapi.com,📈 港美股券商
+  - DOMAIN-SUFFIX,moomoo.com,📈 港美股券商
+  - DOMAIN-SUFFIX,usmart.hk,📈 港美股券商
+  - DOMAIN-SUFFIX,usmarthk.com,📈 港美股券商
+  - DOMAIN-SUFFIX,usmartsg.com,📈 港美股券商
+  - DOMAIN-SUFFIX,usmart.sg,📈 港美股券商
+  - DOMAIN-SUFFIX,usmart66.com,📈 港美股券商
+  - DOMAIN-SUFFIX,yxzq.com,📈 港美股券商
+  - DOMAIN-SUFFIX,interactivebrokers.com,📈 港美股券商
+  - DOMAIN-SUFFIX,interactivebrokers.com.hk,📈 港美股券商
+  - DOMAIN-SUFFIX,interactivebrokers.com.sg,📈 港美股券商
+  - DOMAIN-SUFFIX,interactivebrokers.co.uk,📈 港美股券商
+  - DOMAIN-SUFFIX,ibkr.com,📈 港美股券商
+  - DOMAIN-SUFFIX,ibkr.com.cn,📈 港美股券商
+  - DOMAIN-SUFFIX,ibllc.com,📈 港美股券商
+  - DOMAIN-SUFFIX,ibllc.com.cn,📈 港美股券商
+  # 苹果系统更新 / App Store / CDN 下载强制直连（防烧流量包）
+  - GEOSITE,apple-cn,DIRECT
+  - DOMAIN-SUFFIX,cdn-apple.com,DIRECT
+  - DOMAIN-SUFFIX,appldnld.apple.com,DIRECT
+  - DOMAIN-SUFFIX,swcdn.apple.com,DIRECT
+  - DOMAIN-SUFFIX,swdist.apple.com,DIRECT
+  - DOMAIN-SUFFIX,mesu.apple.com,DIRECT
+  - DOMAIN-SUFFIX,gdmf.apple.com,DIRECT
+  - DOMAIN-SUFFIX,osxapps.itunes.apple.com,DIRECT
+  - DOMAIN-SUFFIX,iosapps.itunes.apple.com,DIRECT
+  - DOMAIN-SUFFIX,itunes.apple.com,DIRECT
+  - DOMAIN-SUFFIX,mzstatic.com,DIRECT
+  - DOMAIN,swdownload.apple.com,DIRECT
+  - DOMAIN,swscan.apple.com,DIRECT
+  - DOMAIN,oscdn.apple.com,DIRECT
+  - DOMAIN,osrecovery.apple.com,DIRECT
+  - DOMAIN,gdmf-ados.apple.com,DIRECT
+  - DOMAIN,gg.apple.com,DIRECT
+  - DOMAIN,gs.apple.com,DIRECT
+  # 微软 / Windows 更新与大流量下载强制直连
+  - DOMAIN-SUFFIX,delivery.mp.microsoft.com,DIRECT
+  - DOMAIN-SUFFIX,prod.do.dsp.mp.microsoft.com,DIRECT
+  - DOMAIN-SUFFIX,windowsupdate.com,DIRECT
+  - DOMAIN-SUFFIX,windowsupdate.microsoft.com,DIRECT
+  - DOMAIN-SUFFIX,update.microsoft.com,DIRECT
+  - DOMAIN-SUFFIX,download.microsoft.com,DIRECT
+  - DOMAIN,adl.windows.com,DIRECT
+  - DOMAIN,tsfe.trafficshaping.dsp.mp.microsoft.com,DIRECT
+  - GEOSITE,steam@cn,DIRECT
+  # 政府及常用国内白名单
+  - DOMAIN-SUFFIX,gov.cn,DIRECT
+  # 国内域名与 IP 直连（切勿加 no-resolve，以兜底小众国内企业官网）
+  - GEOSITE,cn,DIRECT
+  - GEOIP,CN,DIRECT
+  # 其余海外流量走双机场容灾
+  - MATCH,🚀 节点选择
