@@ -71,7 +71,7 @@
 
 ### 3. Travelmate（无线中继与手机热点）
 - 新建 DHCP 接口 `trm_wwan` 并划入 `wan` 防火墙区域（严禁桥接进 `br-lan`）。
-- 将无线 `radio0` / `radio1` 信道均设为 `auto`（确保 AP+STA 共存时能自动跟随上游路由器信道）。
+- 将 `radio0`（2.4G）信道设为 `auto`，但 **`radio1`（5G）切勿设为 `auto`**，建议设为**非 DFS 信道（如 `149` 或 `36`）**——否则未连接上游时可能自动落入 52~144 DFS 雷达信道，导致扫描报 `Resource busy (-16)` 扫不出酒店 5G 信号（实际关联上游 5G 时 STA 仍会自动跟随上游信道）。
 - 在 `/etc/config/wireless` 添加 `mode='sta'`（`network='trm_wwan'`，`disabled='1'`），同时**必须在 `/etc/config/travelmate` 注册对应的 `config uplink` 段**，Travelmate 2.2.x 才会接管自动连接。
 - 手机热点建议同时预存 `radio0`（2.4G，iPhone 开启「最大兼容性」）和 `radio1`（5G）两条，出差无论是否开最大兼容性都能自动秒连。
 
@@ -100,6 +100,7 @@
 | 港美股券商偶发风控或漏走直连 | 遗漏 `ibllc.com.cn` / `ibkr.com.cn` / `usmart.sg`，且策略组间接含 `DIRECT` 或自动测速频繁跳 IP | 建独立券商组、移除 `DIRECT`、默认固定香港 `fallback` 出口、补齐中国区交易网关 |
 | 系统升级偷跑几十 GB 流量包 | 默认 `apple-cn` 未显式覆盖全部 Apple/Microsoft 更新 CDN 域名 | 显式放行 `cdn-apple.com`、`swdownload/oscdn/osrecovery.apple.com`、`delivery.mp.microsoft.com` 等 |
 | 酒店 Wi-Fi 弹不出登录认证页 | 透明代理 + Fake-IP 劫持了 Captive Portal 探测 | 进后台临时关闭 Nikki → 浏览器打开 `http://neverssl.com` 认证 → 重新开启 Nikki |
+| 手机能搜到酒店 5G Wi-Fi，但路由器 Travelmate 扫不出任何 5G 信号 | 5G（`radio1`）信道设为 `auto` 时，开机可能自动选中 52 等 DFS 雷达信道，MT7981 网卡在 DFS 信道下扫描会报 `Resource busy (-16)` | 将 `radio1` 信道改为非 DFS 信道（如 `149` 或 `36`），重启无线后即可正常扫出酒店 5G（实测切 5G 后酒店下载提速 3 倍） |
 | 手机充电器供电偶发重启 | 使用了 5V/1A（5W）老旧充电头 | 使用 5V/3A（15W）及以上 PD 充电头或充电宝 |
 
 ---
