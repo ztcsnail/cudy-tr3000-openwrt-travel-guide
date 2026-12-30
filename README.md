@@ -72,6 +72,7 @@
 ### 3. Travelmate（无线中继与手机热点）
 - 新建 DHCP 接口 `trm_wwan` 并划入 `wan` 防火墙区域（严禁桥接进 `br-lan`）。
 - 将 `radio0`（2.4G）信道设为 `auto`，但 **`radio1`（5G）切勿设为 `auto`**，建议设为**非 DFS 信道（如 `149` 或 `36`）**——否则未连接上游时可能自动落入 52~144 DFS 雷达信道，导致扫描报 `Resource busy (-16)` 扫不出酒店 5G 信号（实际关联上游 5G 时 STA 仍会自动跟随上游信道）。
+- 建议将 `travelmate.global.trm_minquality` 设为 **`45`**（默认 35 偏低，容易连上酒店走廊远处 `-80 dBm` 的弱信号 AP 导致反复断流）；在大型连锁酒店中，**2.4G 收酒店网 + 5G 给自己设备发 Wi-Fi（异频中继）**往往最稳不掉线，若要切 5G 提速建议锁定房门口信号最强 AP 的 BSSID。
 - 在 `/etc/config/wireless` 添加 `mode='sta'`（`network='trm_wwan'`，`disabled='1'`），同时**必须在 `/etc/config/travelmate` 注册对应的 `config uplink` 段**，Travelmate 2.2.x 才会接管自动连接。
 - 手机热点建议同时预存 `radio0`（2.4G，iPhone 开启「最大兼容性」）和 `radio1`（5G）两条，出差无论是否开最大兼容性都能自动秒连。
 
@@ -102,6 +103,8 @@
 | 酒店 Wi-Fi 弹不出登录认证页 | 透明代理 + Fake-IP 劫持了 Captive Portal 探测 | 进后台临时关闭 Nikki → 浏览器打开 `http://neverssl.com` 认证 → 重新开启 Nikki |
 | 手机能搜到酒店 5G Wi-Fi，但路由器 Travelmate 扫不出任何 5G 信号 | 5G（`radio1`）信道设为 `auto` 时，开机可能自动选中 52 等 DFS 雷达信道，MT7981 网卡在 DFS 信道下扫描会报 `Resource busy (-16)` | 将 `radio1` 信道改为非 DFS 信道（如 `149` 或 `36`），重启无线后即可正常扫出酒店 5G（实测切 5G 后酒店下载提速 3 倍） |
 | 电脑和 iPhone 能上 Google，但安卓手机 Chrome 打不开 Google / YouTube 卡顿 | 安卓 Chrome 默认优先走 UDP 443（HTTP/3 QUIC），部分机场节点对 UDP 443 支持不佳导致卡死 | 在海外规则前增加 `AND,((NETWORK,UDP),(DST-PORT,443),(GEOSITE,geolocation-!cn)),REJECT` 强制回落 TCP 443，同时关闭安卓「私人 DNS」和 Chrome「安全 DNS」 |
+| 国行安卓（如小米）Google Play 能打开商店，但下载/更新一直卡在 0% | Google Play 主商店走海外节点，但国行 GMS 校验/跳转域名 `services.googleapis.cn`、`google.cn`、`dl.google.com` 命中 `geosite:cn` 走了国内直连，两边出口地区不一致 | 在 `GEOSITE,cn,DIRECT` 之前将 `googleapis.cn`、`google.cn`、`dl.google.com`、`xn--ngstr-lra8j.com`、`gvt1/2/3.com` 统一指向海外代理，并清除 Google Play 商店缓存 |
+| 酒店多 AP 同名 5G Wi-Fi 频繁掉线（几分钟断一次） | 路由器未锁定 BSSID 时容易漫游连到远处 `-80 dBm` 弱信号面板，且 5G 同频收发在弱信号下极易掉包重连 | 将 `travelmate.global.trm_minquality` 提高到 `45` 自动过滤弱信号 AP；追求极致稳定优先用 **2.4G 收 + 5G 发（异频中继）**，若用 5G 提速则锁定房门口最强 AP 的 BSSID |
 | 手机充电器供电偶发重启 | 使用了 5V/1A（5W）老旧充电头 | 使用 5V/3A（15W）及以上 PD 充电头或充电宝 |
 
 ---

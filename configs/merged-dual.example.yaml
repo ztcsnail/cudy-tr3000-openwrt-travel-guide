@@ -199,6 +199,14 @@ rules:
   - GEOSITE,steam@cn,DIRECT
   # 政府及常用国内白名单
   - DOMAIN-SUFFIX,gov.cn,DIRECT
+  # Google Play / GMS 中国区跳转域名统一走海外节点（防国行安卓 Play 下载卡 0%）
+  - DOMAIN-SUFFIX,googleapis.cn,🚀 节点选择
+  - DOMAIN-SUFFIX,google.cn,🚀 节点选择
+  - DOMAIN-SUFFIX,xn--ngstr-lra8j.com,🚀 节点选择
+  - DOMAIN-SUFFIX,gvt1.com,🚀 节点选择
+  - DOMAIN-SUFFIX,gvt2.com,🚀 节点选择
+  - DOMAIN-SUFFIX,gvt3.com,🚀 节点选择
+  - DOMAIN,dl.google.com,🚀 节点选择
   # 国内域名直连
   - GEOSITE,cn,DIRECT
   # 阻断海外 UDP 443 (QUIC)，避免安卓 Chrome / YouTube 卡死，强制走稳定 TCP 443
