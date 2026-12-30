@@ -201,6 +201,8 @@ rules:
   - DOMAIN-SUFFIX,gov.cn,DIRECT
   # 国内域名直连
   - GEOSITE,cn,DIRECT
+  # 阻断海外 UDP 443 (QUIC)，避免安卓 Chrome / YouTube 卡死，强制走稳定 TCP 443
+  - AND,((NETWORK,UDP),(DST-PORT,443),(GEOSITE,geolocation-!cn)),REJECT
   # 已知海外网站直接走代理（跳过本地 GEOIP 反查，防 5 秒 DNS 延迟与污染）
   - GEOSITE,geolocation-!cn,🚀 节点选择
   # 兜底小众国内企业官网（切勿加 no-resolve）

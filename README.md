@@ -101,6 +101,7 @@
 | 系统升级偷跑几十 GB 流量包 | 默认 `apple-cn` 未显式覆盖全部 Apple/Microsoft 更新 CDN 域名 | 显式放行 `cdn-apple.com`、`swdownload/oscdn/osrecovery.apple.com`、`delivery.mp.microsoft.com` 等 |
 | 酒店 Wi-Fi 弹不出登录认证页 | 透明代理 + Fake-IP 劫持了 Captive Portal 探测 | 进后台临时关闭 Nikki → 浏览器打开 `http://neverssl.com` 认证 → 重新开启 Nikki |
 | 手机能搜到酒店 5G Wi-Fi，但路由器 Travelmate 扫不出任何 5G 信号 | 5G（`radio1`）信道设为 `auto` 时，开机可能自动选中 52 等 DFS 雷达信道，MT7981 网卡在 DFS 信道下扫描会报 `Resource busy (-16)` | 将 `radio1` 信道改为非 DFS 信道（如 `149` 或 `36`），重启无线后即可正常扫出酒店 5G（实测切 5G 后酒店下载提速 3 倍） |
+| 电脑和 iPhone 能上 Google，但安卓手机 Chrome 打不开 Google / YouTube 卡顿 | 安卓 Chrome 默认优先走 UDP 443（HTTP/3 QUIC），部分机场节点对 UDP 443 支持不佳导致卡死 | 在海外规则前增加 `AND,((NETWORK,UDP),(DST-PORT,443),(GEOSITE,geolocation-!cn)),REJECT` 强制回落 TCP 443，同时关闭安卓「私人 DNS」和 Chrome「安全 DNS」 |
 | 手机充电器供电偶发重启 | 使用了 5V/1A（5W）老旧充电头 | 使用 5V/3A（15W）及以上 PD 充电头或充电宝 |
 
 ---
