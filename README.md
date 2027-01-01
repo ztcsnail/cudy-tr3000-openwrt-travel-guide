@@ -78,7 +78,7 @@
 
 ### 4. Mac 自动防双层代理脚本
 - 详见：[scripts/tr3000-auto-proxy.example.sh](./scripts/tr3000-auto-proxy.example.sh) 与 [scripts/com.user.tr3000-auto-proxy.example.plist](./scripts/com.user.tr3000-auto-proxy.example.plist)。
-- **关键机制**：同时接管 **macOS Wi-Fi 系统代理开关**（管浏览器/桌面 App）和 **Clash Verge 运行模式（`rule ↔ direct`）**（管终端里读 `HTTP_PROXY=127.0.0.1:7897` 的 `agy / codex / claude` 等 CLI 工具），彻底杜绝双层代理套娃。
+- **关键机制**：同时接管 **macOS Wi-Fi 系统代理开关**（管浏览器/桌面 App）、**Clash Verge 运行模式（`rule ↔ direct`）**（管终端里读 `HTTP_PROXY=127.0.0.1:7897` 的 `agy / codex / claude` 等 CLI 工具）以及 **Mac 本机 Tailscale（`up ↔ down`）**（连上便携路由自动休眠并走路由器端 Tailscale 直连 NAS，离开后以无参 `tailscale up` 自动恢复且保留所有原有偏好），彻底杜绝双层代理套娃与 Tailscale 转圈冲突。
 - iPad / iPhone 可直接用苹果自带「快捷指令 → 自动化」设置「加入便携路由 Wi-Fi 时断开 VPN，离开时连接 VPN」。
 
 ### 5. 随身 2.4G 智能硬件（如小智 AI / ESP32 设备）免重复配网
@@ -106,6 +106,8 @@
 | 国行安卓（如小米）Google Play 能打开商店，但下载/更新一直卡在 0% | Google Play 主商店走海外节点，但国行 GMS 校验/跳转域名 `services.googleapis.cn`、`google.cn`、`dl.google.com` 命中 `geosite:cn` 走了国内直连，两边出口地区不一致 | 在 `GEOSITE,cn,DIRECT` 之前将 `googleapis.cn`、`google.cn`、`dl.google.com`、`xn--ngstr-lra8j.com`、`gvt1/2/3.com` 统一指向海外代理，并清除 Google Play 商店缓存 |
 | 酒店多 AP 同名 5G Wi-Fi 频繁掉线（几分钟断一次） | 路由器未锁定 BSSID 时容易漫游连到远处 `-80 dBm` 弱信号面板，且 5G 同频收发在弱信号下极易掉包重连 | 将 `travelmate.global.trm_minquality` 提高到 `45` 自动过滤弱信号 AP；追求极致稳定优先用 **2.4G 收 + 5G 发（异频中继）**，若用 5G 提速则锁定房门口最强 AP 的 BSSID |
 | 手机充电器供电偶发重启 | 使用了 5V/1A（5W）老旧充电头 | 使用 5V/3A（15W）及以上 PD 充电头或充电宝 |
+| 连上便携路由后 Mac 本机 Tailscale 一直转圈（`controlplane.tailscale.com: EOF`） | macOS Tailscale 网络扩展不走系统 HTTP 代理，直连路由器后撞上 Fake-IP 或国内直连阻断；而路由器本身已在线运行 Tailscale 负责 LAN→NAS 转发，电脑端同时开着属于多余冲突 | 在自动切换脚本中同步纳管本机 Tailscale（连便携路由自动 `tailscale down`，离开后无参 `tailscale up` 恢复并保留原偏好），同时将 `+.tailscale.com`、`+.tailscale.io` 加入路由器 `fake_ip_filters` |
+| 晚高峰节点抽风后切换偏慢 | `health-check`（600s/900s）与 `url-test / fallback`（300s）测速间隔偏长，故障节点需等 5 分钟以上才切走 | 将 `health-check.interval` 缩短至 `180s`、各自动测速/容灾组 `interval` 缩短至 `120s`（保留 `tolerance: 50` 防频繁跳 IP） |
 
 ---
 

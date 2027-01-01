@@ -1,12 +1,15 @@
 #!/bin/zsh
-# Auto-toggle macOS Wi-Fi system proxy AND Clash Verge mode (rule <-> direct) when connecting to / leaving a travel router.
-# Eliminates double-proxy tunneling for both browsers (system proxy) and CLI tools using HTTP_PROXY=127.0.0.1:7897.
+# Auto-toggle macOS Wi-Fi system proxy, Clash Verge mode (rule <-> direct), and Tailscale (up <-> down)
+# when connecting to / leaving a travel router.
+# Eliminates double-proxy tunneling for browsers, CLI tools (HTTP_PROXY=127.0.0.1:7897), and Tailscale client
+# (the travel router itself already runs Tailscale for direct LAN -> Tailnet access).
 set -u
 
 SERVICE="Wi-Fi"
 ROUTER_GW="192.168.88.1"
 ROUTER_MAC="aa:bb:cc:dd:ee:ff" # Replace with your travel router's LAN MAC address (lowercase)
 CLASH_SOCK="/var/run/clash-verge-service/users/$(id -u)/verge-mihomo.sock"
+TS_BIN="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 STATE_FILE="$HOME/.local/state/tr3000-auto-proxy.state"
 LOG_FILE="$HOME/.local/log/tr3000-auto-proxy.log"
 
@@ -69,11 +72,26 @@ set_clash_mode() {
     -d "{\"mode\":\"$1\"}" http://localhost/configs 2>/dev/null | grep -q "^204$"
 }
 
+get_ts_pref() {
+  [ -x "$TS_BIN" ] || return 0
+  "$TS_BIN" debug prefs 2>/dev/null | \
+    python3 -c "import sys,json; v=json.load(sys.stdin).get(sys.argv[1]); print('true' if v is True else ('false' if v is False else ('' if v is None else v)))" "$1" 2>/dev/null || true
+}
+
+get_ts_state() {
+  [ -x "$TS_BIN" ] || return 0
+  "$TS_BIN" status --json 2>/dev/null | \
+    python3 -c "import sys,json; print(json.load(sys.stdin).get('BackendState',''))" 2>/dev/null || true
+}
+
 if [ "$IS_TRAVEL_ROUTER" -eq 1 ]; then
   W_T=$(get_proxy_tuple web)
   S_T=$(get_proxy_tuple secureweb)
   K_T=$(get_proxy_tuple socksfirewall)
   C_MODE=$(get_clash_mode)
+  TS_WANT=$(get_ts_pref WantRunning)
+  TS_STATE=$(get_ts_state)
+  TS_ROUTE_ALL=$(get_ts_pref RouteAll)
 
   NEED_SYS_OFF=0
   if [[ "$W_T" == Yes* ]] || [[ "$S_T" == Yes* ]] || [[ "$K_T" == Yes* ]]; then
@@ -83,8 +101,12 @@ if [ "$IS_TRAVEL_ROUTER" -eq 1 ]; then
   if [ -n "$C_MODE" ] && [ "$C_MODE" != "direct" ]; then
     NEED_CLASH_DIRECT=1
   fi
+  NEED_TS_DOWN=0
+  if [ -x "$TS_BIN" ] && { [ "$TS_WANT" = "true" ] || { [ -n "$TS_STATE" ] && [ "$TS_STATE" != "Stopped" ]; }; }; then
+    NEED_TS_DOWN=1
+  fi
 
-  if [ "$NEED_SYS_OFF" -eq 1 ] || [ "$NEED_CLASH_DIRECT" -eq 1 ]; then
+  if [ "$NEED_SYS_OFF" -eq 1 ] || [ "$NEED_CLASH_DIRECT" -eq 1 ] || [ "$NEED_TS_DOWN" -eq 1 ]; then
     if [ ! -f "$STATE_FILE" ] || ! grep -q "^MODE=bypassed_from_on$" "$STATE_FILE" 2>/dev/null; then
       cat > "$STATE_FILE" <<STATE
 MODE=bypassed_from_on
@@ -92,10 +114,24 @@ WEB=$W_T
 SECUREWEB=$S_T
 SOCKS=$K_T
 CLASH_MODE=${C_MODE:-rule}
+TS_WAS_ON=$NEED_TS_DOWN
+TS_ROUTE_ALL=${TS_ROUTE_ALL:-true}
 STATE
     else
       if ! grep -q "^CLASH_MODE=" "$STATE_FILE" 2>/dev/null && [ -n "$C_MODE" ] && [ "$C_MODE" != "direct" ]; then
         echo "CLASH_MODE=$C_MODE" >> "$STATE_FILE"
+      fi
+      if ! grep -q "^TS_WAS_ON=1$" "$STATE_FILE" 2>/dev/null && [ "$NEED_TS_DOWN" -eq 1 ]; then
+        if grep -q "^TS_WAS_ON=" "$STATE_FILE" 2>/dev/null; then
+          sed -i '' 's/^TS_WAS_ON=.*/TS_WAS_ON=1/' "$STATE_FILE"
+        else
+          echo "TS_WAS_ON=1" >> "$STATE_FILE"
+        fi
+        if grep -q "^TS_ROUTE_ALL=" "$STATE_FILE" 2>/dev/null; then
+          sed -i '' "s/^TS_ROUTE_ALL=.*/TS_ROUTE_ALL=${TS_ROUTE_ALL:-true}/" "$STATE_FILE"
+        else
+          echo "TS_ROUTE_ALL=${TS_ROUTE_ALL:-true}" >> "$STATE_FILE"
+        fi
       fi
     fi
 
@@ -113,6 +149,14 @@ STATE
         log "ERROR: failed to switch Clash Verge mode to direct."
       fi
     fi
+
+    if [ "$NEED_TS_DOWN" -eq 1 ]; then
+      if "$TS_BIN" down >/dev/null 2>&1; then
+        log "Connected to travel router ($WIFI_IP) -> stopped local Tailscale (was state=${TS_STATE:-unknown}, want=${TS_WANT:-unknown}); using router Tailscale."
+      else
+        log "ERROR: failed to stop local Tailscale."
+      fi
+    fi
   else
     [ ! -f "$STATE_FILE" ] && echo "MODE=bypassed_from_off" > "$STATE_FILE"
     exit 0
@@ -123,6 +167,7 @@ else
     SECUREWEB=$(awk -F'=' '/^SECUREWEB=/{print $2}' "$STATE_FILE")
     SOCKS=$(awk -F'=' '/^SOCKS=/{print $2}' "$STATE_FILE")
     SAVED_CLASH_MODE=$(awk -F'=' '/^CLASH_MODE=/{print $2}' "$STATE_FILE")
+    SAVED_TS_ON=$(awk -F'=' '/^TS_WAS_ON=/{print $2}' "$STATE_FILE")
 
     ALL_OK=1
     restore_one() {
@@ -156,6 +201,25 @@ else
       fi
     fi
 
+    if [ "$SAVED_TS_ON" = "1" ] && [ -x "$TS_BIN" ]; then
+      TS_CUR_WANT=$(get_ts_pref WantRunning)
+      if [ "$TS_CUR_WANT" != "true" ]; then
+        # Run bare `tailscale up` with external 3s timeout so all existing non-default prefs are preserved
+        python3 -c 'import subprocess,sys
+try:
+    subprocess.run([sys.argv[1], "up"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+except subprocess.TimeoutExpired:
+    pass
+' "$TS_BIN" >/dev/null 2>&1 || true
+        if [ "$(get_ts_pref WantRunning)" = "true" ]; then
+          log "Left travel router -> restored local Tailscale (WantRunning=true, preserving existing prefs)."
+        else
+          log "ERROR: failed to restore local Tailscale."
+          ALL_OK=0
+        fi
+      fi
+    fi
+
     if [ "$ALL_OK" -eq 1 ]; then
       echo "MODE=normal" > "$STATE_FILE"
       log "Left travel router (now $WIFI_IP / gw=$WIFI_GW) -> restored saved Wi-Fi system proxy states."
@@ -163,6 +227,6 @@ else
       log "Left travel router (now $WIFI_IP / gw=$WIFI_GW) -> deferred restore; keeping saved state."
     fi
   else
-    echo "MODE=normal" > "$STATE_FILE"
+    grep -q "^MODE=normal$" "$STATE_FILE" 2>/dev/null || echo "MODE=normal" > "$STATE_FILE"
   fi
 fi
