@@ -2,7 +2,7 @@
 # Auto-toggle macOS Wi-Fi system proxy, Clash Verge mode (rule <-> direct), and Tailscale (up <-> down)
 # when connecting to / leaving a travel router.
 # Eliminates double-proxy tunneling for browsers, CLI tools (HTTP_PROXY=127.0.0.1:7897), and Tailscale client
-# (the travel router itself already runs Tailscale for direct LAN -> Tailnet access).
+# (when the travel router itself already runs Tailscale for LAN -> Tailnet access).
 set -u
 
 SERVICE="Wi-Fi"
@@ -19,6 +19,20 @@ log() {
   printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$LOG_FILE"
 }
 
+write_state_atomic() {
+  local tmp_file
+  tmp_file=$(mktemp "$(dirname "$STATE_FILE")/.tr3000-state.XXXXXX") || return 1
+  if ! printf '%s\n' "$1" > "$tmp_file"; then
+    rm -f "$tmp_file"
+    return 1
+  fi
+  if ! mv -f "$tmp_file" "$STATE_FILE"; then
+    rm -f "$tmp_file"
+    return 1
+  fi
+  return 0
+}
+
 WIFI_IFACE=$(networksetup -listallhardwareports 2>/dev/null | awk '/Hardware Port: Wi-Fi/{getline; print $2}')
 [ -z "$WIFI_IFACE" ] && WIFI_IFACE="en0"
 
@@ -26,6 +40,8 @@ WIFI_IP=$(ipconfig getifaddr "$WIFI_IFACE" 2>/dev/null || true)
 [ -z "$WIFI_IP" ] && exit 0
 
 WIFI_GW=$(networksetup -getinfo "$SERVICE" 2>/dev/null | awk -F': ' '/^Router:/{print $2}')
+# Defer decision if Wi-Fi has IP but Router field is transiently empty
+[ -z "$WIFI_GW" ] && exit 0
 
 norm_mac() {
   python3 -c "import sys; p=sys.argv[1].lower().split(':'); print(':'.join(x.zfill(2) for x in p) if len(p)==6 else '')" "$1" 2>/dev/null
@@ -61,27 +77,51 @@ port_is_open() {
 
 get_clash_mode() {
   [ -S "$CLASH_SOCK" ] || return 0
-  curl -s --unix-socket "$CLASH_SOCK" http://localhost/configs 2>/dev/null | \
+  curl -s --max-time 3 --unix-socket "$CLASH_SOCK" http://localhost/configs 2>/dev/null | \
     python3 -c "import sys,json; print(json.load(sys.stdin).get('mode',''))" 2>/dev/null || true
 }
 
 set_clash_mode() {
   [ -S "$CLASH_SOCK" ] || return 0
-  curl -s -o /dev/null -w "%{http_code}" --unix-socket "$CLASH_SOCK" \
+  curl -s --max-time 3 -o /dev/null -w "%{http_code}" --unix-socket "$CLASH_SOCK" \
     -X PATCH -H "Content-Type: application/json" \
     -d "{\"mode\":\"$1\"}" http://localhost/configs 2>/dev/null | grep -q "^204$"
 }
 
 get_ts_pref() {
   [ -x "$TS_BIN" ] || return 0
-  "$TS_BIN" debug prefs 2>/dev/null | \
-    python3 -c "import sys,json; v=json.load(sys.stdin).get(sys.argv[1]); print('true' if v is True else ('false' if v is False else ('' if v is None else v)))" "$1" 2>/dev/null || true
+  python3 -c 'import subprocess,sys,json
+try:
+    out = subprocess.check_output([sys.argv[1], "debug", "prefs"], stderr=subprocess.DEVNULL, timeout=3)
+    v = json.loads(out).get(sys.argv[2])
+    print("true" if v is True else ("false" if v is False else ("" if v is None else v)))
+except Exception:
+    pass
+' "$TS_BIN" "$1" 2>/dev/null || true
 }
 
 get_ts_state() {
   [ -x "$TS_BIN" ] || return 0
-  "$TS_BIN" status --json 2>/dev/null | \
-    python3 -c "import sys,json; print(json.load(sys.stdin).get('BackendState',''))" 2>/dev/null || true
+  python3 -c 'import subprocess,sys,json
+try:
+    out = subprocess.check_output([sys.argv[1], "status", "--json"], stderr=subprocess.DEVNULL, timeout=3)
+    print(json.loads(out).get("BackendState", ""))
+except Exception:
+    pass
+' "$TS_BIN" 2>/dev/null || true
+}
+
+run_ts_cmd_timeout() {
+  local subcmd="$1" secs="$2"
+  python3 -c 'import subprocess,sys
+try:
+    r = subprocess.run([sys.argv[1], sys.argv[2]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=int(sys.argv[3]))
+    sys.exit(r.returncode)
+except subprocess.TimeoutExpired:
+    sys.exit(124)
+except Exception:
+    sys.exit(1)
+' "$TS_BIN" "$subcmd" "$secs" 2>/dev/null
 }
 
 if [ "$IS_TRAVEL_ROUTER" -eq 1 ]; then
@@ -90,8 +130,6 @@ if [ "$IS_TRAVEL_ROUTER" -eq 1 ]; then
   K_T=$(get_proxy_tuple socksfirewall)
   C_MODE=$(get_clash_mode)
   TS_WANT=$(get_ts_pref WantRunning)
-  TS_STATE=$(get_ts_state)
-  TS_ROUTE_ALL=$(get_ts_pref RouteAll)
 
   NEED_SYS_OFF=0
   if [[ "$W_T" == Yes* ]] || [[ "$S_T" == Yes* ]] || [[ "$K_T" == Yes* ]]; then
@@ -101,36 +139,43 @@ if [ "$IS_TRAVEL_ROUTER" -eq 1 ]; then
   if [ -n "$C_MODE" ] && [ "$C_MODE" != "direct" ]; then
     NEED_CLASH_DIRECT=1
   fi
+  # Strictly check WantRunning=true to avoid mistaking NeedsLogin/transient states for user-enabled Tailscale
   NEED_TS_DOWN=0
-  if [ -x "$TS_BIN" ] && { [ "$TS_WANT" = "true" ] || { [ -n "$TS_STATE" ] && [ "$TS_STATE" != "Stopped" ]; }; }; then
+  if [ -x "$TS_BIN" ] && [ "$TS_WANT" = "true" ]; then
     NEED_TS_DOWN=1
   fi
 
   if [ "$NEED_SYS_OFF" -eq 1 ] || [ "$NEED_CLASH_DIRECT" -eq 1 ] || [ "$NEED_TS_DOWN" -eq 1 ]; then
     if [ ! -f "$STATE_FILE" ] || ! grep -q "^MODE=bypassed_from_on$" "$STATE_FILE" 2>/dev/null; then
-      cat > "$STATE_FILE" <<STATE
+      NEW_STATE=$(cat <<STATE
 MODE=bypassed_from_on
 WEB=$W_T
 SECUREWEB=$S_T
 SOCKS=$K_T
-CLASH_MODE=${C_MODE:-rule}
+CLASH_MODE=${C_MODE:-}
 TS_WAS_ON=$NEED_TS_DOWN
-TS_ROUTE_ALL=${TS_ROUTE_ALL:-true}
 STATE
-    else
-      if ! grep -q "^CLASH_MODE=" "$STATE_FILE" 2>/dev/null && [ -n "$C_MODE" ] && [ "$C_MODE" != "direct" ]; then
-        echo "CLASH_MODE=$C_MODE" >> "$STATE_FILE"
+)
+      if ! write_state_atomic "$NEW_STATE"; then
+        log "ERROR: failed to write state file atomically; aborting bypass to preserve restore ability."
+        exit 1
       fi
-      if ! grep -q "^TS_WAS_ON=1$" "$STATE_FILE" 2>/dev/null && [ "$NEED_TS_DOWN" -eq 1 ]; then
-        if grep -q "^TS_WAS_ON=" "$STATE_FILE" 2>/dev/null; then
-          sed -i '' 's/^TS_WAS_ON=.*/TS_WAS_ON=1/' "$STATE_FILE"
-        else
-          echo "TS_WAS_ON=1" >> "$STATE_FILE"
-        fi
-        if grep -q "^TS_ROUTE_ALL=" "$STATE_FILE" 2>/dev/null; then
-          sed -i '' "s/^TS_ROUTE_ALL=.*/TS_ROUTE_ALL=${TS_ROUTE_ALL:-true}/" "$STATE_FILE"
-        else
-          echo "TS_ROUTE_ALL=${TS_ROUTE_ALL:-true}" >> "$STATE_FILE"
+    else
+      # Only backfill missing fields from legacy state files; never overwrite an existing TS_WAS_ON=0
+      UPDATED_STATE=$(cat "$STATE_FILE")
+      DIRTY=0
+      if ! grep -q "^CLASH_MODE=" "$STATE_FILE" 2>/dev/null && [ -n "$C_MODE" ] && [ "$C_MODE" != "direct" ]; then
+        UPDATED_STATE="${UPDATED_STATE}"$'\n'"CLASH_MODE=$C_MODE"
+        DIRTY=1
+      fi
+      if ! grep -q "^TS_WAS_ON=" "$STATE_FILE" 2>/dev/null && [ "$NEED_TS_DOWN" -eq 1 ]; then
+        UPDATED_STATE="${UPDATED_STATE}"$'\n'"TS_WAS_ON=1"
+        DIRTY=1
+      fi
+      if [ "$DIRTY" -eq 1 ]; then
+        if ! write_state_atomic "$UPDATED_STATE"; then
+          log "ERROR: failed to update state file atomically; aborting bypass."
+          exit 1
         fi
       fi
     fi
@@ -151,14 +196,16 @@ STATE
     fi
 
     if [ "$NEED_TS_DOWN" -eq 1 ]; then
-      if "$TS_BIN" down >/dev/null 2>&1; then
-        log "Connected to travel router ($WIFI_IP) -> stopped local Tailscale (was state=${TS_STATE:-unknown}, want=${TS_WANT:-unknown}); using router Tailscale."
+      if run_ts_cmd_timeout down 5 && [ "$(get_ts_pref WantRunning)" = "false" ]; then
+        log "Connected to travel router ($WIFI_IP) -> stopped local Tailscale; using router Tailscale."
       else
         log "ERROR: failed to stop local Tailscale."
       fi
     fi
   else
-    [ ! -f "$STATE_FILE" ] && echo "MODE=bypassed_from_off" > "$STATE_FILE"
+    if [ ! -f "$STATE_FILE" ]; then
+      write_state_atomic "MODE=bypassed_from_off" || true
+    fi
     exit 0
   fi
 else
@@ -172,12 +219,16 @@ else
     ALL_OK=1
     restore_one() {
       local kind="$1" tuple="$2"
-      local en srv port rest
+      local en srv port rest cur
       en="${tuple%%|*}"
       rest="${tuple#*|}"
       srv="${rest%%|*}"
       port="${rest#*|}"
       if [ "$en" = "Yes" ]; then
+        cur=$(get_proxy_tuple "$kind")
+        if [ "$cur" = "$tuple" ]; then
+          return 0
+        fi
         if port_is_open "$srv" "$port"; then
           if ! (networksetup -set${kind}proxy "$SERVICE" "$srv" "$port" && \
                 networksetup -set${kind}proxystate "$SERVICE" on); then
@@ -194,39 +245,46 @@ else
     restore_one socksfirewall "$SOCKS"
 
     if [ -n "$SAVED_CLASH_MODE" ] && [ "$SAVED_CLASH_MODE" != "direct" ]; then
-      if [ -S "$CLASH_SOCK" ] && set_clash_mode "$SAVED_CLASH_MODE"; then
-        log "Left travel router -> restored Clash Verge mode to '$SAVED_CLASH_MODE'."
-      else
-        ALL_OK=0
-      fi
-    fi
-
-    if [ "$SAVED_TS_ON" = "1" ] && [ -x "$TS_BIN" ]; then
-      TS_CUR_WANT=$(get_ts_pref WantRunning)
-      if [ "$TS_CUR_WANT" != "true" ]; then
-        # Run bare `tailscale up` with external 3s timeout so all existing non-default prefs are preserved
-        python3 -c 'import subprocess,sys
-try:
-    subprocess.run([sys.argv[1], "up"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
-except subprocess.TimeoutExpired:
-    pass
-' "$TS_BIN" >/dev/null 2>&1 || true
-        if [ "$(get_ts_pref WantRunning)" = "true" ]; then
-          log "Left travel router -> restored local Tailscale (WantRunning=true, preserving existing prefs)."
+      CUR_CLASH_MODE=$(get_clash_mode)
+      if [ "$CUR_CLASH_MODE" != "$SAVED_CLASH_MODE" ]; then
+        if [ -S "$CLASH_SOCK" ] && set_clash_mode "$SAVED_CLASH_MODE"; then
+          log "Left travel router -> restored Clash Verge mode to '$SAVED_CLASH_MODE'."
         else
-          log "ERROR: failed to restore local Tailscale."
           ALL_OK=0
         fi
       fi
     fi
 
+    if [ "$SAVED_TS_ON" = "1" ]; then
+      if [ ! -x "$TS_BIN" ]; then
+        log "WARN: Tailscale binary unavailable; deferring restore and keeping saved state."
+        ALL_OK=0
+      else
+        TS_CUR_WANT=$(get_ts_pref WantRunning)
+        if [ "$TS_CUR_WANT" != "true" ]; then
+          # Run bare `tailscale up` with external 3s timeout so all existing non-default prefs are preserved
+          run_ts_cmd_timeout up 3 || true
+          TS_AFTER_WANT=$(get_ts_pref WantRunning)
+          TS_AFTER_STATE=$(get_ts_state)
+          if [ "$TS_AFTER_WANT" = "true" ]; then
+            log "Left travel router -> restored local Tailscale (WantRunning=true, BackendState=${TS_AFTER_STATE:-unknown})."
+          else
+            log "ERROR: failed to restore local Tailscale (WantRunning=${TS_AFTER_WANT:-unknown})."
+            ALL_OK=0
+          fi
+        fi
+      fi
+    fi
+
     if [ "$ALL_OK" -eq 1 ]; then
-      echo "MODE=normal" > "$STATE_FILE"
+      write_state_atomic "MODE=normal" || true
       log "Left travel router (now $WIFI_IP / gw=$WIFI_GW) -> restored saved Wi-Fi system proxy states."
     else
       log "Left travel router (now $WIFI_IP / gw=$WIFI_GW) -> deferred restore; keeping saved state."
     fi
   else
-    grep -q "^MODE=normal$" "$STATE_FILE" 2>/dev/null || echo "MODE=normal" > "$STATE_FILE"
+    if ! grep -q "^MODE=normal$" "$STATE_FILE" 2>/dev/null; then
+      write_state_atomic "MODE=normal" || true
+    fi
   fi
 fi

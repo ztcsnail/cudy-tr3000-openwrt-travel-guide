@@ -57,9 +57,12 @@ proxy-groups:
     type: select
     proxies:
       - "🇯🇵 AI 稳定容灾"
-      - "🇯🇵 日本自动"
-      - "🇺🇸 美国自动"
-      - "🇸🇬 新加坡自动"
+      - "🇯🇵 AI 主机场日本"
+      - "🇺🇸 AI 主机场美国"
+      - "🇸🇬 AI 主机场新加坡"
+      - "🌸 AI 备机场日本"
+      - "🌸 AI 备机场美国"
+      - "🌸 AI 备机场新加坡"
 
   - name: "🇯🇵 AI 稳定容灾"
     type: fallback
@@ -67,9 +70,78 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 120
     proxies:
-      - "🇯🇵 日本自动"
-      - "🇺🇸 美国自动"
-      - "🇸🇬 新加坡自动"
+      - "🇯🇵 AI 主机场日本"
+      - "🇺🇸 AI 主机场美国"
+      - "🇸🇬 AI 主机场新加坡"
+      - "🌸 AI 备机场日本"
+      - "🌸 AI 备机场美国"
+      - "🌸 AI 备机场新加坡"
+
+  - name: "🇯🇵 AI 主机场日本"
+    type: url-test
+    empty-fallback: REJECT
+    use:
+      - PrimaryAirport
+    filter: '(?i)日本|东京|大阪|\bJP\b|Japan'
+    exclude-filter: '(?i)实验|测试|香港|Hong Kong|\bHK\b|剩余|到期|流量|官网|套餐|重置|过期|网址|过滤|距离'
+    url: https://www.gstatic.com/generate_204
+    interval: 120
+    tolerance: 50
+
+  - name: "🇺🇸 AI 主机场美国"
+    type: url-test
+    empty-fallback: REJECT
+    use:
+      - PrimaryAirport
+    filter: '(?i)美国|洛杉矶|硅谷|圣何塞|西雅图|\bUS\b|United States'
+    exclude-filter: '(?i)实验|测试|香港|Hong Kong|\bHK\b|剩余|到期|流量|官网|套餐|重置|过期|网址|过滤|距离'
+    url: https://www.gstatic.com/generate_204
+    interval: 120
+    tolerance: 50
+
+  - name: "🇸🇬 AI 主机场新加坡"
+    type: url-test
+    empty-fallback: REJECT
+    use:
+      - PrimaryAirport
+    filter: '(?i)新加坡|狮城|\bSG\b|Singapore'
+    exclude-filter: '(?i)实验|测试|香港|Hong Kong|\bHK\b|剩余|到期|流量|官网|套餐|重置|过期|网址|过滤|距离'
+    url: https://www.gstatic.com/generate_204
+    interval: 120
+    tolerance: 50
+
+  - name: "🌸 AI 备机场日本"
+    type: url-test
+    empty-fallback: REJECT
+    use:
+      - BackupAirport
+    filter: '(?i)日本|东京|大阪|\bJP\b|Japan'
+    exclude-filter: '(?i)实验|测试|香港|Hong Kong|\bHK\b|剩余|到期|流量|官网|套餐|重置|过期|网址|过滤|距离'
+    url: https://www.gstatic.com/generate_204
+    interval: 120
+    tolerance: 50
+
+  - name: "🌸 AI 备机场美国"
+    type: url-test
+    empty-fallback: REJECT
+    use:
+      - BackupAirport
+    filter: '(?i)美国|洛杉矶|硅谷|圣何塞|西雅图|\bUS\b|United States'
+    exclude-filter: '(?i)实验|测试|香港|Hong Kong|\bHK\b|剩余|到期|流量|官网|套餐|重置|过期|网址|过滤|距离'
+    url: https://www.gstatic.com/generate_204
+    interval: 120
+    tolerance: 50
+
+  - name: "🌸 AI 备机场新加坡"
+    type: url-test
+    empty-fallback: REJECT
+    use:
+      - BackupAirport
+    filter: '(?i)新加坡|狮城|\bSG\b|Singapore'
+    exclude-filter: '(?i)实验|测试|香港|Hong Kong|\bHK\b|剩余|到期|流量|官网|套餐|重置|过期|网址|过滤|距离'
+    url: https://www.gstatic.com/generate_204
+    interval: 120
+    tolerance: 50
 
   - name: "📈 港美股券商"
     type: select
@@ -112,40 +184,48 @@ proxy-groups:
 
   - name: "🇭🇰 香港自动"
     type: url-test
+    empty-fallback: REJECT
     use:
       - PrimaryAirport
       - BackupAirport
-    filter: "(?i)香港|HK|Hong Kong"
+    filter: '(?i)香港|\bHK\b|Hong Kong'
+    exclude-filter: '(?i)实验|测试|剩余|到期|流量|官网|套餐|重置|过期|网址|过滤|距离'
     url: https://www.gstatic.com/generate_204
     interval: 120
     tolerance: 50
 
   - name: "🇯🇵 日本自动"
     type: url-test
+    empty-fallback: REJECT
     use:
       - PrimaryAirport
       - BackupAirport
-    filter: "(?i)日本|JP|Japan|东京|大阪"
+    filter: '(?i)日本|东京|大阪|\bJP\b|Japan'
+    exclude-filter: '(?i)实验|测试|剩余|到期|流量|官网|套餐|重置|过期|网址|过滤|距离'
     url: https://www.gstatic.com/generate_204
     interval: 120
     tolerance: 50
 
   - name: "🇸🇬 新加坡自动"
     type: url-test
+    empty-fallback: REJECT
     use:
       - PrimaryAirport
       - BackupAirport
-    filter: "(?i)新加坡|狮城|SG|Singapore"
+    filter: '(?i)新加坡|狮城|\bSG\b|Singapore'
+    exclude-filter: '(?i)实验|测试|剩余|到期|流量|官网|套餐|重置|过期|网址|过滤|距离'
     url: https://www.gstatic.com/generate_204
     interval: 120
     tolerance: 50
 
   - name: "🇺🇸 美国自动"
     type: url-test
+    empty-fallback: REJECT
     use:
       - PrimaryAirport
       - BackupAirport
-    filter: "(?i)美国|US|United States|洛杉矶|硅谷|圣何塞|西雅图"
+    filter: '(?i)美国|洛杉矶|硅谷|圣何塞|西雅图|\bUS\b|United States'
+    exclude-filter: '(?i)实验|测试|剩余|到期|流量|官网|套餐|重置|过期|网址|过滤|距离'
     url: https://www.gstatic.com/generate_204
     interval: 120
     tolerance: 50
@@ -230,8 +310,13 @@ rules:
   # 阻断海外 UDP 443 (QUIC)，避免安卓 Chrome / YouTube 卡死，强制走稳定 TCP 443
   - AND,((NETWORK,UDP),(DST-PORT,443),(GEOSITE,geolocation-!cn)),REJECT
   # 已知海外网站直接走代理（跳过本地 GEOIP 反查，防 5 秒 DNS 延迟与污染）
-  # AI 服务（Google AI / Gemini / Antigravity / OpenAI / Claude）独立走非香港稳定出口
-  - DOMAIN-SUFFIX,googleapis.com,🤖 AI 服务
+  # AI 服务（精准域名，优先主机场非香港稳定出口，防误伤 storage.googleapis.com）
+  - DOMAIN,generativelanguage.googleapis.com,🤖 AI 服务
+  - DOMAIN,aiplatform.googleapis.com,🤖 AI 服务
+  - DOMAIN,cloudcode-pa.googleapis.com,🤖 AI 服务
+  - DOMAIN,daily-cloudcode-pa.googleapis.com,🤖 AI 服务
+  - DOMAIN,aicode.googleapis.com,🤖 AI 服务
+  - DOMAIN-SUFFIX,ai.google.dev,🤖 AI 服务
   - DOMAIN-SUFFIX,gemini.google.com,🤖 AI 服务
   - DOMAIN-SUFFIX,aistudio.google.com,🤖 AI 服务
   - DOMAIN-SUFFIX,makersuite.google.com,🤖 AI 服务
