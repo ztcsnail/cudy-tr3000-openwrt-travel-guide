@@ -53,6 +53,24 @@ proxy-groups:
       - "⚡ 主机场自动"
       - "🌸 备机场自动"
 
+  - name: "🤖 AI 服务"
+    type: select
+    proxies:
+      - "🇯🇵 AI 稳定容灾"
+      - "🇯🇵 日本自动"
+      - "🇺🇸 美国自动"
+      - "🇸🇬 新加坡自动"
+
+  - name: "🇯🇵 AI 稳定容灾"
+    type: fallback
+    empty-fallback: REJECT
+    url: https://www.gstatic.com/generate_204
+    interval: 120
+    proxies:
+      - "🇯🇵 日本自动"
+      - "🇺🇸 美国自动"
+      - "🇸🇬 新加坡自动"
+
   - name: "📈 港美股券商"
     type: select
     proxies:
@@ -212,6 +230,21 @@ rules:
   # 阻断海外 UDP 443 (QUIC)，避免安卓 Chrome / YouTube 卡死，强制走稳定 TCP 443
   - AND,((NETWORK,UDP),(DST-PORT,443),(GEOSITE,geolocation-!cn)),REJECT
   # 已知海外网站直接走代理（跳过本地 GEOIP 反查，防 5 秒 DNS 延迟与污染）
+  # AI 服务（Google AI / Gemini / Antigravity / OpenAI / Claude）独立走非香港稳定出口
+  - DOMAIN-SUFFIX,googleapis.com,🤖 AI 服务
+  - DOMAIN-SUFFIX,gemini.google.com,🤖 AI 服务
+  - DOMAIN-SUFFIX,aistudio.google.com,🤖 AI 服务
+  - DOMAIN-SUFFIX,makersuite.google.com,🤖 AI 服务
+  - DOMAIN-SUFFIX,deepmind.com,🤖 AI 服务
+  - DOMAIN-SUFFIX,deepmind.google,🤖 AI 服务
+  - DOMAIN-SUFFIX,openai.com,🤖 AI 服务
+  - DOMAIN-SUFFIX,chatgpt.com,🤖 AI 服务
+  - DOMAIN-SUFFIX,oaistatic.com,🤖 AI 服务
+  - DOMAIN-SUFFIX,oaiusercontent.com,🤖 AI 服务
+  - DOMAIN-SUFFIX,anthropic.com,🤖 AI 服务
+  - DOMAIN-SUFFIX,claude.ai,🤖 AI 服务
+  - DOMAIN-SUFFIX,claude.com,🤖 AI 服务
+  - DOMAIN-SUFFIX,perplexity.ai,🤖 AI 服务
   - GEOSITE,geolocation-!cn,🚀 节点选择
   # 兜底小众国内企业官网（切勿加 no-resolve）
   - GEOIP,CN,DIRECT

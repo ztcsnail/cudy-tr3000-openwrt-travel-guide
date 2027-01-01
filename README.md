@@ -108,6 +108,7 @@
 | 手机充电器供电偶发重启 | 使用了 5V/1A（5W）老旧充电头 | 使用 5V/3A（15W）及以上 PD 充电头或充电宝 |
 | 连上便携路由后 Mac 本机 Tailscale 一直转圈（`controlplane.tailscale.com: EOF`） | macOS Tailscale 网络扩展不走系统 HTTP 代理，直连路由器后撞上 Fake-IP 或国内直连阻断；而路由器本身已在线运行 Tailscale 负责 LAN→NAS 转发，电脑端同时开着属于多余冲突 | 在自动切换脚本中同步纳管本机 Tailscale（连便携路由自动 `tailscale down`，离开后无参 `tailscale up` 恢复并保留原偏好），同时将 `+.tailscale.com`、`+.tailscale.io` 加入路由器 `fake_ip_filters` |
 | 晚高峰节点抽风后切换偏慢 | `health-check`（600s/900s）与 `url-test / fallback`（300s）测速间隔偏长，故障节点需等 5 分钟以上才切走 | 将 `health-check.interval` 缩短至 `180s`、各自动测速/容灾组 `interval` 缩短至 `120s`（保留 `tolerance: 50` 防频繁跳 IP） |
+| AI CLI / Gemini / OpenAI / Claude 偶发 TLS 握手或连接中断 | 主分组自动测速可能切到不支持 AI 服务的香港 IP，或跨地区切节点瞬间打断长连接 | 新增独立 `🤖 AI 服务` 分组，默认走 `🇯🇵 AI 稳定容灾`（`fallback`：`日本自动 → 美国自动 → 新加坡自动`，彻底排除香港且减少跳 IP），并将规则置于海外 QUIC 阻断之后、通用海外分流之前 |
 
 ---
 
