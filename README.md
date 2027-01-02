@@ -87,22 +87,34 @@
 - 配好后出差到任何酒店，只要便携路由通电联网，小智开机即可**全自动重连，无需每次重新配网**；国内官方语音服务自动直连，若对接海外大模型也可直接通过路由器透明代理访问。
 
 ### 6. iPhone 小火箭（Shadowrocket）原生按需断开（防套娃代理 & 省电）
-手机连着已配置科学上网的便携路由器时，若继续开着小火箭会形成**双层套娃代理**（变慢、耗电、分流打架）。用小火箭原生「按需求连接（On Demand）」30 秒即可实现**连便携路由自动断开、出门切 5G 或连普通 Wi-Fi 自动接管**：
+手机连着已配置科学上网的便携路由器时，若继续开着小火箭会形成**双层套娃代理**（变慢、耗电、分流打架）。使用小火箭原生「按需求连接（On Demand）」即可实现**连便携路由自动断开、出门切 5G 或连普通 Wi-Fi 自动接管**（以下以 iOS + Shadowrocket 常见版本界面为例）：
 1. 打开 **Shadowrocket → 设置（Settings）→ 按需求连接（On Demand）**；
 2. **始终开启（Always On）** 保持 **关闭**，打开 **按需求连接（On Demand）** 总开关；
 3. 在 **按需求规则（On Demand Rules）** 中按**从上到下**顺序添加规则（断开规则必须在上面）：
    - **规则 1（便携路由 5G Wi-Fi）**：操作选 **断开连接（Disconnect）** → 接口选 **Wi-Fi** → SSID 填便携路由 5G 名称（如 `MyTravel`，严格区分大小写与下划线，前后勿留空格）；
    - **规则 2（如 2.4G 不同名，单独新建一条）**：操作选 **断开连接（Disconnect）** → 接口选 **Wi-Fi** → SSID 填 2.4G 名称（如 `MyTravel_2.4G`，**切勿把两个名字用逗号拼在同一行**）；
    - **规则 3（兜底自动重连）**：操作选 **连接（Connect）** → 接口选 **任意（Any）** → SSID **留空**；
-4. **必须回小火箭首页把顶部开关关掉再重新打开一次**，新规则才会写入 iOS 系统 VPN 配置；之后切一次 5G 再连回便携路由即可验证双向自动切换。
+4. 改完后回小火箭首页把顶部开关 **关掉再重新打开一次**，确保新规则同步写入 iOS 系统 VPN 配置；按以下双向场景验证生效：
+   - 连便携路由 5GHz / 2.4GHz → VPN 自动断开；
+   - 切 5G 蜂窝网络 / 普通家庭 Wi-Fi → VPN 自动连接。
 
-> **说明**：当手机正连着被排除的便携路由 Wi-Fi 时，如果手动点小火箭开关，系统会按规则立刻拦截并提示“打开失败 / 重置”——这是**正常生效的表现**，无需点重置，切回 5G 或家里普通 Wi-Fi 时会自动正常连接。
+> **说明**：在**确认切 5G / 普通 Wi-Fi 能正常自动重连**的前提下，当手机正连着被排除的便携路由 Wi-Fi 时，如果手动点小火箭开关，系统会按规则立刻拦截并提示“打开失败 / 重置”——这属于可忽略的正常拦截，无需点重置；若在 5G 或普通 Wi-Fi 下也报连接失败，则先检查首页所选节点是否有效，必要时再重置/重建系统 VPN 描述文件。
 
-### 7. 上游 IPv6 自动检测与 Nikki 开关（消除国内银行/双栈 App 卡顿）
+### 7. 上游 IPv6 自动检测与 Nikki 开关（改善国内银行/双栈 App 卡顿）
 - 详见：[scripts/nikki-ipv6-auto.sh](./scripts/nikki-ipv6-auto.sh) 与 [scripts/99-nikki-ipv6-auto](./scripts/99-nikki-ipv6-auto)。
 - **痛点**：酒店/公司/家庭上游网络往往没有公网 IPv6，但 Nikki 默认开启 `ipv6: true` 与 `dns.ipv6: true`，导致邮储银行、工行、DeepSeek 等支持双栈的国内 App 反复尝试拨 IPv6 报 `connect: network is unreachable`，超时后再回退 IPv4，打开明显卡顿。
-- **部署方法**：将 `nikki-ipv6-auto.sh` 放到路由器 `/usr/local/bin/nikki-ipv6-auto.sh`，将 `99-nikki-ipv6-auto` 放到 `/etc/hotplug.d/iface/99-nikki-ipv6-auto`，均赋予 `chmod +x` 权限并执行一次 `/usr/local/bin/nikki-ipv6-auto.sh --no-delay` 即可。
-- **工作机制**：每次上游网卡状态变化时（防抖 3 秒 + `flock` 互斥锁），自动检查默认 IPv6 路由所在**同一出口网卡**是否具备有效公网单播 IPv6 地址（`2000::/3`，排除 `tentative/dadfailed/deprecated` 及内网/Tailscale/Nikki 接口）；有则自动开启 `nikki.mixin.ipv6 / dns_ipv6 / proxy.ipv6_proxy`，无则自动关闭并重载（状态未变时幂等跳过、零断网，重载失败自动落标记供下次重试）。
+- **部署与验证**：
+  ```sh
+  mkdir -p /usr/local/bin
+  # 确认固件已包含必要命令
+  command -v ip uci flock
+  # 上传 scripts/nikki-ipv6-auto.sh 至 /usr/local/bin/nikki-ipv6-auto.sh
+  # 上传 scripts/99-nikki-ipv6-auto 至 /etc/hotplug.d/iface/99-nikki-ipv6-auto
+  chmod +x /usr/local/bin/nikki-ipv6-auto.sh /etc/hotplug.d/iface/99-nikki-ipv6-auto
+  /usr/local/bin/nikki-ipv6-auto.sh --no-delay --dry-run
+  /usr/local/bin/nikki-ipv6-auto.sh --no-delay
+  ```
+- **工作机制**：每次上游网卡状态变化时（延迟 3 秒检查，通过 `flock` 互斥执行），依据默认 IPv6 路由所在**同一出口网卡**是否具备有效公网单播 IPv6 地址（`2000::/3`，排除 `tentative/dadfailed/deprecated` 及内网/Tailscale/Nikki 接口）进行判断；有则自动开启 `nikki.mixin.ipv6 / dns_ipv6 / proxy.ipv6_proxy`，无则自动关闭并重载。状态未变时幂等跳过以减少不必要的重载；若 UCI 写入或重载失败会记录失败标记，待下次热插拔事件或手动执行时自动重试。
 
 ---
 
@@ -127,8 +139,8 @@
 | 连上便携路由后 Mac 本机 Tailscale 一直转圈（`controlplane.tailscale.com: EOF`） | macOS Tailscale 网络扩展不走系统 HTTP 代理，直连路由器后撞上 Fake-IP 或国内直连阻断；而路由器本身已在线运行 Tailscale 负责 LAN→NAS 转发，电脑端同时开着属于多余冲突 | 在自动切换脚本中同步纳管本机 Tailscale（连便携路由自动 `tailscale down`，离开后无参 `tailscale up` 恢复并保留原偏好），同时将 `+.tailscale.com`、`+.tailscale.io` 加入路由器 `fake_ip_filters` |
 | 晚高峰节点抽风后切换偏慢 | `health-check`（600s/900s）与 `url-test / fallback`（300s）测速间隔偏长，故障节点需等 5 分钟以上才切走 | 将 `health-check.interval` 缩短至 `180s`、各自动测速/容灾组 `interval` 缩短至 `120s`（保留 `tolerance: 50` 防频繁跳 IP） |
 | AI CLI / Gemini / OpenAI / Claude 偶发 TLS 握手或连接中断 | 主分组自动测速可能切到不支持 AI 服务的香港 IP，或跨地区切节点瞬间打断长连接 | 新增独立 `🤖 AI 服务` 分组，按主备机场分池容灾（`主机场日本 → 美国 → 新加坡 → 备机场日本 → 美国 → 新加坡`，按名称排除香港与实验节点），并使用精准 AI 域名置于海外 QUIC 阻断之后、通用海外分流之前 |
-| 手机连便携路由打开邮储银行、DeepSeek 等国内 App 明显变慢/转圈 | 上游宽带/酒店 Wi-Fi 无公网 IPv6，但 Nikki 开启了 `ipv6` 与 `dns_ipv6`，导致双栈 App 先拨 IPv6 报 `network is unreachable` 后再超时回退 IPv4 | 部署 [nikki-ipv6-auto.sh](./scripts/nikki-ipv6-auto.sh) + [99-nikki-ipv6-auto](./scripts/99-nikki-ipv6-auto) 热插拔脚本：按上游实际公网 IPv6 路由自动开关 Nikki IPv6，无 IPv6 时直走 IPv4 秒开 |
-| iPhone 小火箭配了 On Demand 却连便携路由不自动断开，或手点开关报“打开失败” | ① 将 2.4G/5G 两个 SSID 拼在同一栏或残留空格导致匹配失败；② 改完规则未回首页重开开关写入 iOS 系统 VPN；③ 连在排除 Wi-Fi 下手点开关本就会被系统规则立即拦截报错 | ① 每个 SSID 单独建一条 `Disconnect (Wi-Fi)` 规则并逐字核对；② 改完回首页关掉再重开一次（必要时在系统 VPN 中删除描述文件后重建）；③ 排除 Wi-Fi 下无需手动点开，切 5G 即自动重连 |
+| 手机连便携路由打开邮储银行、DeepSeek 等国内 App 明显变慢/转圈 | 上游宽带/酒店 Wi-Fi 无公网 IPv6，但 Nikki 开启了 `ipv6` 与 `dns_ipv6`，导致双栈 App 先拨 IPv6 报 `network is unreachable` 后再超时回退 IPv4 | 部署 [nikki-ipv6-auto.sh](./scripts/nikki-ipv6-auto.sh) + [99-nikki-ipv6-auto](./scripts/99-nikki-ipv6-auto) 热插拔脚本：依据上游默认 IPv6 路由与同接口公网地址自动开关 Nikki IPv6，显著改善因 IPv6 不可达导致的卡顿 |
+| iPhone 小火箭配了 On Demand 却连便携路由不自动断开，或手点开关报“打开失败” | ① 将 2.4G/5G 两个 SSID 拼在同一栏或残留空格导致匹配失败；② 改完规则未回首页重开开关写入 iOS 系统 VPN；③ 在排除 Wi-Fi 下手点开关可能被系统按需规则直接拦截 | ① 每个 SSID 单独建一条 `Disconnect (Wi-Fi)` 规则并逐字核对；② 改完回首页关掉再重开一次，先确认切 5G / 普通 Wi-Fi 能正常自动重连；③ 仅当 5G 下仍连接异常时再排查节点或重建系统 VPN 描述文件 |
 
 ---
 

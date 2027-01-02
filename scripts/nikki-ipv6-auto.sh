@@ -16,15 +16,27 @@ while [ $# -gt 0 ]; do
 	shift
 done
 
-# Debounce BEFORE acquiring lock so concurrent hotplug bursts do not stack delays
+for cmd in ip uci flock; do
+	if ! command -v "$cmd" >/dev/null 2>&1; then
+		logger -t nikki-ipv6-auto "Missing required command: $cmd"
+		echo "error: missing required command: $cmd" >&2
+		exit 1
+	fi
+done
+
+# Delay BEFORE acquiring lock so concurrent hotplug bursts do not stack sleep intervals
 if [ "$DELAY" -gt 0 ]; then
 	sleep "$DELAY"
 fi
 
 exec 9>"$LOCK_FILE"
-flock -x 9 || exit 0
+if ! flock -x 9; then
+	logger -t nikki-ipv6-auto "Failed to acquire lock: $LOCK_FILE"
+	echo "error: failed to acquire lock" >&2
+	exit 1
+fi
 
-# Detect real upstream public IPv6 on the SAME outbound device as default IPv6 route,
+# Detect upstream public unicast IPv6 (2000::/3) on the SAME outbound device as default IPv6 route,
 # excluding local/LAN/VPN interfaces and tentative/dadfailed/deprecated addresses.
 has_upstream_public_v6() {
 	devs="$(ip -6 route show default 2>/dev/null \
@@ -34,8 +46,8 @@ has_upstream_public_v6() {
 	[ -n "$devs" ] || return 1
 	for d in $devs; do
 		if ip -6 addr show dev "$d" scope global 2>/dev/null \
-			| grep -E "inet6 [23][0-9a-fA-F]{0,3}:" \
-			| grep -Ev "(tentative|dadfailed|deprecated)" \
+			| grep -E 'inet6[[:space:]]+[23][0-9a-fA-F]{3}:' \
+			| grep -Ev '(tentative|dadfailed|deprecated)' \
 			| grep -q .; then
 			return 0
 		fi
@@ -49,9 +61,9 @@ else
 	WANT=0
 fi
 
-CUR_IPV6="$(uci -q get nikki.mixin.ipv6 || echo 0)"
-CUR_DNS_IPV6="$(uci -q get nikki.mixin.dns_ipv6 || echo 0)"
-CUR_PROXY_IPV6="$(uci -q get nikki.proxy.ipv6_proxy || echo 0)"
+CUR_IPV6="$(uci -q get nikki.mixin.ipv6 || echo unset)"
+CUR_DNS_IPV6="$(uci -q get nikki.mixin.dns_ipv6 || echo unset)"
+CUR_PROXY_IPV6="$(uci -q get nikki.proxy.ipv6_proxy || echo unset)"
 
 if [ "$DRY_RUN" = "1" ]; then
 	echo "DRY_RUN: want=$WANT current=(ipv6=$CUR_IPV6 dns_ipv6=$CUR_DNS_IPV6 ipv6_proxy=$CUR_PROXY_IPV6) fail_flag=$([ -f "$FAIL_FLAG" ] && echo 1 || echo 0)"
@@ -64,10 +76,25 @@ if [ ! -f "$FAIL_FLAG" ] && [ "$CUR_IPV6" = "$WANT" ] && [ "$CUR_DNS_IPV6" = "$W
 	exit 0
 fi
 
-uci set nikki.mixin.ipv6="$WANT"
-uci set nikki.mixin.dns_ipv6="$WANT"
-uci set nikki.proxy.ipv6_proxy="$WANT"
-uci commit nikki
+if ! uci set nikki.mixin.ipv6="$WANT" \
+	|| ! uci set nikki.mixin.dns_ipv6="$WANT" \
+	|| ! uci set nikki.proxy.ipv6_proxy="$WANT" \
+	|| ! uci commit nikki; then
+	touch "$FAIL_FLAG"
+	logger -t nikki-ipv6-auto "UCI update/commit failed (want=$WANT), marked for retry"
+	echo "uci_failed: want=$WANT" >&2
+	exit 1
+fi
+
+VERIFY_IPV6="$(uci -q get nikki.mixin.ipv6 || echo unset)"
+VERIFY_DNS_IPV6="$(uci -q get nikki.mixin.dns_ipv6 || echo unset)"
+VERIFY_PROXY_IPV6="$(uci -q get nikki.proxy.ipv6_proxy || echo unset)"
+if [ "$VERIFY_IPV6" != "$WANT" ] || [ "$VERIFY_DNS_IPV6" != "$WANT" ] || [ "$VERIFY_PROXY_IPV6" != "$WANT" ]; then
+	touch "$FAIL_FLAG"
+	logger -t nikki-ipv6-auto "UCI read-back mismatch (want=$WANT), marked for retry"
+	echo "verify_failed: want=$WANT" >&2
+	exit 1
+fi
 
 logger -t nikki-ipv6-auto "Upstream IPv6 changed -> set nikki ipv6/dns_ipv6/ipv6_proxy=$WANT and reload"
 if /etc/init.d/nikki reload; then
@@ -76,6 +103,6 @@ if /etc/init.d/nikki reload; then
 else
 	touch "$FAIL_FLAG"
 	logger -t nikki-ipv6-auto "Reload failed (want=$WANT), marked for retry"
-	echo "reload_failed: want=$WANT"
+	echo "reload_failed: want=$WANT" >&2
 	exit 1
 fi
