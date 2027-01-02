@@ -1,0 +1,15 @@
+#!/bin/sh
+# OpenWrt hotplug trigger: auto-toggle Nikki IPv6 when upstream interfaces change.
+# Deploy to: /etc/hotplug.d/iface/99-nikki-ipv6-auto (chmod +x)
+
+case "$ACTION" in
+	ifup|ifdown|ifupdate) ;;
+	*) exit 0 ;;
+esac
+
+case "$INTERFACE" in
+	loopback|lan|tailscale) exit 0 ;;
+esac
+
+[ -x /usr/local/bin/nikki-ipv6-auto.sh ] || exit 0
+/usr/local/bin/nikki-ipv6-auto.sh >/dev/null 2>&1 &
